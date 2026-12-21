@@ -94,3 +94,4 @@ grant select on public.newsletters to anon, authenticated;
 grant insert, update, delete on public.newsletters to authenticated;
 grant usage on all sequences in schema public to authenticated;
 
+-- These are the sql queries for the project

@@ -131,9 +131,48 @@ if(f.w.value||Date.now()-t0<3000){st.textContent="Message could not be sent. Ple
 if(Date.now()-last<30000){st.textContent="Please wait 30 seconds before sending another message.";return}
 const d={};let bad=false;for(const k of Object.keys(rules)){d[k]=k==="c"?"":clean(f[k].value);const m=rules[k](d[k]);$(`[data-e=${k}]`).textContent=m;if(m&&!bad){bad=true;f[k].focus()}}
 if(bad)return;last=Date.now();
-const body=`Name: ${d.n}\nEmail: ${d.e}\nPhone: ${d.p||"not given"}\n\n${d.m}`;
-location.href="mailto:director@rleng.net?subject="+encodeURIComponent(d.s)+"&body="+encodeURIComponent(body);
-st.textContent="Your email app is opening with your message ready. Press send there to finish.";f.reset()});
+st.textContent = "Sending message...";
+
+// Prepare data for Supabase
+const payload = {
+  name: d.n,
+  email: d.e,
+  phone: d.p || null,
+  subject: d.s,
+  body: d.m
+};
+
+if(CFG.supabaseUrl && CFG.supabaseKey) {
+  fetch(`${CFG.supabaseUrl}/rest/v1/messages`, {
+    method: "POST",
+    headers: {
+      "apikey": CFG.supabaseKey,
+      "Authorization": `Bearer ${CFG.supabaseKey}`,
+      "Content-Type": "application/json",
+      "Prefer": "return=minimal"
+    },
+    body: JSON.stringify(payload)
+  })
+  .then(r => {
+    if(r.ok) {
+      st.textContent = "Message sent! We will reply to " + d.e + " shortly.";
+      st.style.color = "var(--acc)"; // Green success color
+      f.reset();
+    } else {
+      throw new Error("Server error");
+    }
+  })
+  .catch(() => {
+    st.textContent = "Something went wrong. Please email director@rleng.net directly.";
+    st.style.color = "#d33"; // Red error color
+  });
+} else {
+  // Fallback if keys are missing (for local testing without config)
+  const body= `Name: ${d.n}\nEmail: ${d.e}\nPhone: ${d.p||"not given"}\n\n${d.m}`;
+  location.href= "mailto:director@rleng.net?subject= "+encodeURIComponent(d.s)+ "&body= "+encodeURIComponent(body);
+  st.textContent= "Your email app is opening...";
+  f.reset();
+}});
 
 /* ---- Motion and interaction ---- */
 /* Home background slider: picture and caption fade together */

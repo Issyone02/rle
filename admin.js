@@ -8,6 +8,19 @@ if(r.status===401&&tok){logout(true);throw new Error("Your session ended. Please
 if(!r.ok){let m="";try{m=(await r.json()).message||""}catch{}throw new Error(m||"Something went wrong ("+r.status+").")}
 return(r.headers.get("content-type")||"").includes("json")?r.json():null};
 const SCHEMA={
+messages: {
+  label: "Messages",
+  pic: null, // No image for messages
+  name: r => r.subject + " (from " + r.name + ")",
+  f: [
+    ["name", "Sender Name", "text", 1],
+    ["email", "Sender Email", "text", 1],
+    ["phone", "Phone", "text", 0],
+    ["subject", "Subject", "text", 1],
+    ["body", "Message Body", "longtext", 1],
+    ["read", "Mark as Read", "check", 0]
+  ]
+},
 projects:{label:"Projects",pic:"image_url",name:r=>r.title+" ("+r.location+")",f:[["title","Project title","text",1],["location","Location","text",1],["start_date","Start date","date",1],["end_date","Completion date","date",1],["description","Description","textarea",1],["video_url","Video (MP4 or WebM, up to 50 MB)","video",0],["image_url","Cover picture (JPG, PNG or WebP, up to 5 MB)","image",0],["sort","Order (1 shows first)","number",0]]},
 gallery:{label:"Gallery",pic:"image_url",name:r=>r.title+" ("+r.category+")",f:[["category","Category, for example Residential","text",1],["title","Picture title","text",1],["image_url","Picture (JPG, PNG or WebP, up to 5 MB)","image",1],["sort","Order (1 shows first)","number",0]]},
 team:{label:"Team",pic:"photo_url",name:r=>r.name+", "+r.role+(r.is_leader?" (shown first)":""),f:[["name","Full name","text",1],["role","Job title","text",1],["bio","Biography","textarea",0],["photo_url","Photo (JPG, PNG or WebP, up to 5 MB)","image",0],["is_leader","Show this person first on the team list (for the CEO or main leader; only one person)","check",0],["sort","Order after that (1 shows first)","number",0]]}};

@@ -30,7 +30,90 @@ const upload=async(file,kind,folder)=>{const[mb,types]=LIM[kind];if(!types[file.
 const p=folder+"/"+crypto.randomUUID()+"."+types[file.type];await call("/storage/v1/object/media/"+p,{method:"POST",body:file,headers:{"Content-Type":file.type}});return C.supabaseUrl+"/storage/v1/object/public/media/"+p};
 const rmFile=u=>{const p=(u||"").split("/object/public/media/")[1];if(p)call("/storage/v1/object/media/"+p,{method:"DELETE"}).catch(()=>{})};
 const friendly=x=>/team_one_leader/.test(x.message)?"Only one team member can be shown first. Edit the current one and untick that box first.":/duplicate key/i.test(x.message)?"An item with this name already exists. Use a different name, or edit the existing one.":x.message;
-const panel=key=>{const S=SCHEMA[key],msg=h("p",{role:"status","aria-live":"polite",class:"msg"}),list=h("div",{class:"grid"}),note=h("p",{class:"msg"}),title=h("h3",{});let ed=null;
+const panel=key=>{
+  const S=SCHEMA[key],msg=h("p",{role:"status","aria-live":"polite",class:"msg"}),list=h("div",{class:"grid"}),note=h("p",{class:"msg"}),title=h("h3",{});let ed=null;
+  const go=h("button",{class:"btn",type:"submit"},"Save"),cancel=h("button",{class:"btn g",type:"button",hidden:"",onclick:()=>setMode(null)},"Cancel editing");
+  
+  // Standard Form (for Projects, Team, etc.)
+  const form=h("form",{class:"card",style:"margin-bottom:28px"},title,...S.f.map(([n,l,t,req])=>h("label",{},l+(req?" *":""),(t==="textarea"||t==="longtext")?h("textarea",{name:n,rows:t==="longtext"?"14":"4",maxlength:t==="longtext"?"10000":"2000"}):t==="check"?h("input",{type:"checkbox",name:n}):(t==="image"||t==="video")?h("input",{type:"file",name:n,accept:Object.keys(LIM[t][1]).join(",")}):h("input",{type:t,name:n,maxlength:"150",...(t==="number"?{min:"0",max:"9999"}:{})}))),note,go,cancel,msg);
+  
+  const setMode=r=>{ed=r;title.textContent=r?"Edit: "+S.name(r):"Add to "+S.label.toLowerCase();go.textContent=r?"Save changes":"Save";cancel.hidden=!r;note.textContent=r?"Pictures and videos stay as they are unless you choose a new file.":"";
+  for(const[n,,t,req]of S.f){const el=form.elements[n];if(t==="image"||t==="video"){el.value="";el.required=!r&&!!req}else{el.required=!!req;if(t==="check")el.checked=r?!!r[n]:false;else el.value=r?(r[n]??""):""}}
+  if(r)form.scrollIntoView({behavior:"smooth",block:"start"})};
+  
+  const del=async r=>{if(!confirm("Delete this item? This cannot be undone."))return;try{await call("/rest/v1/"+key+"?id=eq."+encodeURIComponent(r.id),{method:"DELETE"});S.f.forEach(([n,,t])=>{if(t==="image"||t==="video")rmFile(r[n])});if(ed&&ed.id===r.id)setMode(null);load()}catch(x){msg.textContent=friendly(x)}};
+
+  // --- CUSTOM MESSAGES VIEWER ---
+  const viewMessage = (r) => {
+    const replyBody = `Dear ${r.name},\n\nThank you for contacting RLE. Regarding your enquiry "${r.subject}":\n\n[YOUR REPLY HERE]\n\nBest regards,\nRLE Team`;
+    const mailtoLink = `mailto:${r.email}?subject=Re: ${r.subject}&body=${encodeURIComponent(replyBody)}`;
+    
+    const viewContainer = h("div", {class:"card", style:"margin-bottom:28px"},
+      h("h3", {}, "Message from " + r.name),
+      h("p", {style:"color:var(--mut);margin-bottom:4px"}, "Email: " + r.email + (r.phone ? " | Phone: " + r.phone : "")),
+      h("p", {style:"color:var(--mut);margin-bottom:16px"}, "Date: " + new Date(r.created_at).toLocaleString()),
+      h("div", {style:"background:var(--bg2);padding:16px;border-radius:8px;margin-bottom:16px;white-space:pre-wrap"}, r.body),
+      h("div", {class:"btns"},
+        h("a", {href:mailtoLink, class:"btn", style:"text-decoration:none;display:inline-block"}, "Reply via Email App"),
+        h("button", {class:"btn g", type:"button", onclick:()=>setMode(null)}, "Back to Inbox"),
+        h("button", {class:"btn g", type:"button", style:"color:#d33;border-color:#d33", onclick:()=>del(r)}, "Delete Message")
+      )
+    );
+    
+    // Mark as read visually in DB (optional, requires update call)
+    if(!r.read) {
+       call("/rest/v1/messages?id=eq."+r.id, {method:"PATCH", json:{read:true}, headers:{Prefer:"return=minimal"}}).catch(()=>{});
+    }
+    
+    list.replaceChildren(viewContainer);
+    form.hidden = true; // Hide the edit form
+  };
+
+  const load=async()=>{
+    list.replaceChildren(h("p",{},"Loading…"));
+    form.hidden = false; // Show form by default for other tabs
+    
+    try{
+      const orderQuery=key==="team"?"is_leader.desc,sort.asc,created_at.asc":key==="newsletters"?"issue_date.desc,created_at.desc":key==="messages"?"created_at.desc":"sort.asc,created_at.desc";
+      const rows=await call("/rest/v1/"+key+"?select=*&order="+orderQuery);
+      
+      // If Messages Tab, Render Custom Inbox
+      if(key === "messages") {
+        form.hidden = true; // Hide the "Add Message" form (admins don't add messages manually)
+        if(!rows.length) {
+          list.replaceChildren(h("p", {}, "No messages yet."));
+          return;
+        }
+        
+        list.replaceChildren(...rows.map(r => h("div", {class:"card", style: r.read ? "opacity:0.7" : "border-left:4px solid var(--acc)"},
+          h("div", {style:"display:flex;justify-content:space-between;align-items:start"},
+             h("h3", {style:"margin:0"}, r.subject),
+             h("small", {style:"color:var(--mut)"}, new Date(r.created_at).toLocaleDateString())
+          ),
+          h("p", {style:"margin:4px 0 12px;font-weight:600"}, r.name + " (" + r.email + ")"),
+          h("p", {style:"display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--mut);margin-bottom:12px"}, r.body),
+          h("div", {class:"btns"},
+            h("button", {class:"btn", type:"button", onclick:()=>viewMessage(r)}, r.read ? "View & Reply" : "New Message"),
+            h("button", {class:"btn g", type:"button", onclick:()=>del(r)}, "Delete")
+          )
+        )));
+        return;
+      }
+
+      // Standard Grid for other tabs
+      list.replaceChildren(...(rows.length?rows.map(r=>h("div",{class:"card"},r[S.pic]?h("img",{src:r[S.pic],alt:"",loading:"lazy",style:"width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:10px;margin-bottom:10px"}):"",h("h3",{},S.name(r)),h("div",{class:"btns",style:"margin:12px 0 0"},h("button",{class:"btn g",type:"button",onclick:()=>setMode(r)},"Edit"),h("button",{class:"btn g",type:"button",onclick:()=>del(r)},"Delete")))):[h("p",{},"Nothing added yet. The website shows the sample content from script.js until you add something here.")]))
+    }catch(x){list.replaceChildren(h("p",{},x.message))}
+  };
+
+  form.addEventListener("submit",async e=>{e.preventDefault();go.disabled=true;msg.textContent="Saving…";const fresh=[],old=[];
+  try{const row={};for(const[n,,t]of S.f){const el=form.elements[n];
+  if(t==="image"||t==="video"){if(el.files[0]){const u=await upload(el.files[0],t,key);fresh.push(u);row[n]=u;if(ed&&ed[n])old.push(ed[n])}else if(!ed)row[n]=null}
+  else if(t==="check")row[n]=el.checked;else if(t==="number")row[n]=el.value?parseInt(el.value,10):0;else row[n]=el.value.trim()||null}
+  await call("/rest/v1/"+key+(ed?"?id=eq."+encodeURIComponent(ed.id):""),{method:ed?"PATCH":"POST",json:row,headers:{Prefer:"return=minimal"}});
+  old.forEach(rmFile);const was=!!ed;setMode(null);msg.textContent=was?"Changes saved.":"Saved. The website shows it straight away.";load()}catch(x){fresh.forEach(rmFile);msg.textContent=friendly(x)}go.disabled=false});
+  
+  setMode(null);load();return h("div",{},form,h("h3",{},"Already added"),list)
+};
 const go=h("button",{class:"btn",type:"submit"},"Save"),cancel=h("button",{class:"btn g",type:"button",hidden:"",onclick:()=>setMode(null)},"Cancel editing");
 const form=h("form",{class:"card",style:"margin-bottom:28px"},title,...S.f.map(([n,l,t,req])=>h("label",{},l+(req?" *":""),(t==="textarea"||t==="longtext")?h("textarea",{name:n,rows:t==="longtext"?"14":"4",maxlength:t==="longtext"?"10000":"2000"}):t==="check"?h("input",{type:"checkbox",name:n}):(t==="image"||t==="video")?h("input",{type:"file",name:n,accept:Object.keys(LIM[t][1]).join(",")}):h("input",{type:t,name:n,maxlength:"150",...(t==="number"?{min:"0",max:"9999"}:{})}))),note,go,cancel,msg);
 const setMode=r=>{ed=r;title.textContent=r?"Edit: "+S.name(r):"Add to "+S.label.toLowerCase();go.textContent=r?"Save changes":"Save";cancel.hidden=!r;note.textContent=r?"Pictures and videos stay as they are unless you choose a new file.":"";
